@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=0.9">
 <title>Bildfahrplan MDSB</title>
 <link rel="icon" type="image/gif" href="favicon.gif">
 <style>
@@ -19,7 +19,7 @@
   g.up polyline:not(.hit){stroke-dasharray:5 1.5} /* Richtung im Bild nach oben: Strich 5, Lücke 1.5 */
   g.t polyline.hit{stroke:transparent;stroke-width:10;pointer-events:stroke}
   #tip{position:fixed;display:none;pointer-events:none;z-index:5;background:#141617;border:1px solid #8a939b;border-radius:6px;padding:6px 9px;white-space:nowrap;font-size:12px;line-height:1.45}
-  nav{display:flex;gap:4px;border-bottom:2px solid #008d4f;margin-bottom:12px}
+  nav{display:flex;gap:4px;margin:-12px -12px 12px;padding:12px 12px 0;border-bottom:2px solid #008d4f;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   nav a{padding:8px 16px;border-radius:8px 8px 0 0;color:#e0e6ed;text-decoration:none;background:#282c2e}
   nav a[aria-current]{background:#008d4f;color:#fff}
   #vehicles button[aria-pressed=true]{background:#2d3134;border-color:var(--c)}
