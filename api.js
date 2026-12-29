@@ -1,7 +1,7 @@
 // Ersetzt google.script.run durch fetch() auf die Apps-Script-Web-App
 const API_URL = 'https://script.google.com/macros/s/AKfycbzDHaVrykH0fwuBXU7rcnPgcPEnBTBNUGhanwBoM2UJeET6xLpLLJNpDrXHxhTqNVSi/exec';
 
-const ACTIONS = { getRosterJson: 'roster', getArchiveCsv: 'archive', getGtfsBase64: 'gtfs' };
+const ACTIONS = { getArchiveCsv: 'archive', getGtfsBase64: 'gtfs' };
 
 async function callApi(action) {
   const res = await fetch(API_URL + '?action=' + action);

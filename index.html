@@ -58,9 +58,9 @@
     .btn-date.active-date { border-color: #008d4f; color: #00b86b; }
     .btn-date:disabled { background-color: #1a1d1e; color: #6b7379; opacity: 0.6; }
     .date-wrap { position: relative; flex: 0 0 auto; display: flex; }
-    #dateHint:not(:empty) { margin-top: 0.5rem; }
     .link-icon { color: #8a939b !important; }
     .journey-main { min-width: 0; }
+    .journey-time { background-color: #3a4045; border-radius: 0.3rem; padding: 0 0.4rem; }
     .journey-arrow { color: #8a939b; font-size: 0.8rem; flex: 0 0 auto; }
     .journey-dest { min-width: 0; color: #b9c2ca; font-size: 0.9rem; }
     .list-group-item .badge, .list-group-item .train-num { flex: 0 0 auto; }
@@ -97,7 +97,6 @@
                    style="position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;">
           </div>
         </div>
-        <div id="dateHint" class="text-white-50 small"></div>
       </div>
     </div>
     <div id="results"></div>
@@ -110,11 +109,9 @@
     const SEP = ' + ';
     let roster = {};
     let trainNames = [];
-    let liveTrains = null;
-    let liveDate = null;
-    let liveError = null;
     let archive = {};
-    let currentView = 'live';
+    let latestDate = null;
+    let currentView = null;
 
     const LOGO_LAENDERBAHN = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjQ5MyAtMzgwIDE4MyAxMDMiPjxnIHRyYW5zZm9ybT0ic2NhbGUoMSwtMSkiPjxwYXRoIGQ9Im0gNjU2LjcwNTcsMzE5LjUxMTMgMS40Nzg0Miw1Ljk3MSAtMS41NTUzNywtNi4xODIxNyAwLjA4MDIsMC4yMTExNyB6IG0gMCwwIC0wLjA4MDIsLTAuMjExMTcgLTAuMTEyMiwtMC41NzU5OSBjIC00LjQzNTI1LC0xNy45MzIxNiAtMTMuNDc4NDMsLTI0LjQ0MDcxIC0yNi44ODAyMiwtMjQuNDQwNzEgbCAtMTAyLjA4NjgxLDAgYyAyLjM0MjUzLDMuMjQ0NjggNC4xNDcyNSw2LjM3NDE4IDYuMTA1NzUsMTQuMjg0MjkgbCAyLjI2NTU4LDkuMjM0ODQgMC4yMzA5LDAuOTIxNTggOC40NDc5NywzNC4zMjgzNSBjIDQuNDE2MDEsMTcuOTUxMzQgMTMuNDk3NjgsMjQuNDQwNzEgMjYuODgwMDYsMjQuNDQwNzEgbCAxMDIuMDQ4NDgsMCBjIC0yLjM2MTYyLC0zLjI0NDY5IC00LjE0NzI1LC02LjM1NDk3IC02LjEwNTU5LC0xNC4zMDM1IGwgLTEuOTM5MjcsLTcuOTI5MjkgYyAtMC4xNjAzOSwtMC43MTAzNyAtMC4zMjcwOSwtMS40NTkxNiAtMC41MTc5MiwtMi4yMDc5MiBsIC02Ljc3NzYyLC0yNy41NzAxOSIgc3R5bGU9ImZpbGw6I2ZmZmZmZjtmaWxsLW9wYWNpdHk6MTtmaWxsLXJ1bGU6bm9uemVybztzdHJva2U6bm9uZSIvPjxwYXRoIGQ9Im0gNjU2LjgwMTc3LDMxOS41Njg5MiAxLjQ3ODM5LDUuOTcwOTggLTEuNTE2ODksLTYuMTgyMiAwLjAzMiwwLjIxMTIyIHoiIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMxMTEwMGU7c3Ryb2tlLXdpZHRoOjEuNTE4NzM1NjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6My44NjM2ODk5O3N0cm9rZS1vcGFjaXR5OjE7c3Ryb2tlLWRhc2hhcnJheTpub25lIi8+PHBhdGggZD0ibSA2NTYuODAxNzcsMzE5LjU2ODkyIC0wLjAzMiwtMC4yMTEyMiAtMC4xMjgyMSwtMC41NzU5OCBDIDY1Mi4yMDYzMywzMDAuODQ5NTkgNjQzLjE0MzksMjk0LjM0MTA1IDYyOS43NjE1LDI5NC4zNDEwNSBsIC0xMDIuMDg2ODEsMCBjIDIuMzYxNjMsMy4yNjM4NyA0LjE0NzExLDYuMzc0MTQgNi4wODYzNiwxNC4zMDM0NiBsIDIuMjg0ODMsOS4yMTU2OCAwLjIzMDksMC45MjE1MyA4LjQ0Nzk1LDM0LjMyODM3IGMgNC40MTYwMSwxNy45NzA1MyAxMy40OTc2OCwyNC40NTk5IDI2Ljg2MDk5LDI0LjQ1OTkgbCAxMDIuMDY3NTcsMCBjIC0yLjM2MTYyLC0zLjI0NDY4IC00LjE0NzExLC02LjM3NDE2IC02LjEwNTYxLC0xNC4zMDM0NiBsIC0xLjkzOTI1LC03LjkyOTMzIGMgLTAuMTYwNCwtMC43Mjk1OCAtMC4zMjcxMSwtMS40NTkxNCAtMC41MTc5MiwtMi4yMjcxMSBsIC02Ljc5NjcsLTI3LjU3MDE5IC0xLjQ3ODQzLC01Ljk3MDk4IHoiIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMxMTEwMGU7c3Ryb2tlLXdpZHRoOjEuNTE4NzM1NjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6My44NjM2ODk5O3N0cm9rZS1vcGFjaXR5OjE7c3Ryb2tlLWRhc2hhcnJheTpub25lIi8+PHBhdGggZD0ibSA1MTIuNzQzNTEsMzQxLjM2MDEyIGMgNC43NDI0OCwxNS41ODk4NCAxMy41OTM3MywyMS4zNDk2MyAyNi4yODUwMSwyMS4zNDk2MyBsIDEwMy4xNDI3LDAgYyAtMi4zNjE2MiwtMy4yNjM4NyAtNC4xODU1OCwtNi4zOTMzOSAtNi4xODI0LC0xNC4zMDM0OCBsIC0xLjc0NzE2LC03LjA0NjE1IC0xMjEuNDk4MTUsMCB6IG0gLTcuNjgwMDUsLTMwLjQ2OTMgNS4wMzA0NSwyMC4xNDAwNiAxMjEuNjMyNTEsMCAtNS4wMTEyMiwtMjAuMTQwMDYgLTEyMS42NTE3NCwwIHogbSAxMTguOTYzODIsLTEwLjMyOTIzIGMgLTQuNzIzMjQsLTE1LjM3ODYyIC0xMy41NzQ0OCwtMjEuMDYxNjQgLTI2LjE4ODk2LC0yMS4wNjE2NCBsIC0xMDMuMTgxMTksMCBjIDIuMzgwNywzLjI2MzkgNC4xODU1OCw2LjM3NDIxIDYuMTgyNDMsMTQuMzAzNTIgbCAxLjY3MDMzLDYuNzU4MTIiIHN0eWxlPSJmaWxsOiMyMTRlOGI7ZmlsbC1vcGFjaXR5OjE7ZmlsbC1ydWxlOm5vbnplcm87c3Ryb2tlOm5vbmUiLz48cGF0aCBkPSJtIDUxMi44NTg3OSwzNDEuNDE3NzIgYyA0Ljc0MjMyLDE1LjYwOTAxIDEzLjU5MzU5LDIxLjM0OTYxIDI2LjI4NDg1LDIxLjM0OTYxIGwgMTAzLjE0Mjg2LDAgYyAtMi4zNjE2LC0zLjI0NDY4IC00LjIwNDgyLC02LjM3NDE2IC02LjE2MzMxLC0xNC4zMDM0OCBsIC0xLjc0NzE2LC03LjA0NjEzIC0xMjEuNTE3MjQsMCB6IiBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjE0ZThiO3N0cm9rZS13aWR0aDowLjgwNjM0NjY7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6My44NjM3MDk5MztzdHJva2Utb3BhY2l0eToxO3N0cm9rZS1kYXNoYXJyYXk6bm9uZSIvPjxwYXRoIGQ9Im0gNTA1LjE5Nzk3LDMxMC45Njc2MyA1LjAxMTIyLDIwLjEyMDg1IDEyMS42MzI1MywwIC01LjAxMTM4LC0yMC4xMjA4NSAtMTIxLjYzMjM3LDAgeiIgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIxNGU4YjtzdHJva2Utd2lkdGg6MC44MDYzNDY2O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjMuODYzNzA5OTM7c3Ryb2tlLW9wYWNpdHk6MTtzdHJva2UtZGFzaGFycmF5Om5vbmUiLz48cGF0aCBkPSJtIDYyNC4xNjE2NiwzMDAuNjM4NDIgYyAtNC43NjE3MiwtMTUuMzc4NjggLTEzLjU5MzcyLC0yMS4wNjE2MyAtMjYuMjA4MiwtMjEuMDYxNjMgbCAtMTAzLjE4MTE5LDAgYyAyLjM4MDg2LDMuMjQ0NjYgNC4xODU1OCw2LjM1NDk3IDYuMTgyNDEsMTQuMzAzNDUgbCAxLjY3MDUxLDYuNzU4MTggMTIxLjUzNjQ3LDAgeiIgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIxNGU4YjtzdHJva2Utd2lkdGg6MC44MDYzNDY2O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjMuODYzNzA5OTM7c3Ryb2tlLW9wYWNpdHk6MTtzdHJva2UtZGFzaGFycmF5Om5vbmUiLz48L2c+PC9zdmc+';
     const LOGO_DB = 'data:image/svg+xml;base64,PHN2ZyBpZD0iRWJlbmVfMSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB2aWV3Qm94PSIwIDAgMTAwIDcwIj48c3R5bGU+LnN0MHtmaWxsOiNmMDE0MTR9LnN0MXtmaWxsOiNmZmZ9PC9zdHlsZT48dGl0bGU+ZGJfZW1fcmdiXzEwMHB4PC90aXRsZT48cGF0aCBjbGFzcz0ic3QwIiBkPSJNOTAgMEgxMEM0LjUgMCAwIDQuNSAwIDEwdjUwYzAgNS41IDQuNSAxMCAxMCAxMGg4MGM1LjUgMCAxMC00LjUgMTAtMTAuMVYxMGMwLTUuNS00LjUtMTAtMTAtMTB6Ii8+PHBhdGggY2xhc3M9InN0MSIgZD0iTTkyLjcgNTkuOWMuMSAxLjUtMS4xIDIuOC0yLjcgMi45SDEwYy0xLjUgMC0yLjctMS4zLTIuNy0yLjhWMTBjLS4xLTEuNSAxLjEtMi44IDIuNi0yLjlIOTBjMS41IDAgMi43IDEuMyAyLjcgMi44djUweiIvPjxwYXRoIGNsYXNzPSJzdDAiIGQ9Ik0zMC42IDU3LjlIMTMuOFYxMi4xaDE2LjhjMTEuOSAwIDE4LjQgNy40IDE4LjQgMjIuNyAwIDEzLjItNC41IDIzLTE4LjQgMjMuMXptNy4zLTIyLjJjMC05LjItMS0xNi40LTEwLjktMTYuNGgtMi4ydjMxLjJoMy45YzUuOCAwIDkuMi00LjcgOS4yLTE0Ljh6TTc4IDMzLjljNC43LTEuNCA3LjktNS43IDgtMTAuNyAwLTEtLjItMTEuMi0xMy4xLTExLjJINTMuOHY0NS44SDcwYzQuMyAwIDE3LjcgMCAxNy43LTEyLjkgMC0zLjEtMS40LTkuMi05LjctMTF6TTY0LjcgMTkuMmgzLjVjNC45IDAgNi45IDEuNyA2LjkgNS41IDAgMy0yLjIgNS41LTYgNS41aC00LjN2LTExem00LjUgMzEuM2gtNC41VjM4LjdoNC44YzUuNyAwIDcuMSAzLjMgNy4xIDUuOSAwIDUuOS01LjYgNS45LTcuNCA1Ljl6Ii8+PC9zdmc+';
@@ -123,15 +120,20 @@
       return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
+    // "-" im CSV heißt: keine Daten
+    function clean(v) {
+      const s = (v === undefined || v === null) ? '' : String(v).trim();
+      return s === '-' ? '' : s;
+    }
+
     function normalizeEntry(e) {
       if (e === null || e === undefined) return null;
-      if (typeof e === 'object') {
-        const tn = (e.train !== undefined && e.train !== null) ? String(e.train).trim() : '';
-        if (!tn) return null;
-        return { tn: tn, dest: e.destination ? String(e.destination).trim() : '', jid: e.journeyID ? String(e.journeyID).trim() : '' };
-      }
-      const tn = String(e).trim();
-      return tn ? { tn: tn, dest: '', jid: '' } : null;
+      const o = typeof e === 'object' ? e : { train: e };
+      const tn = clean(o.train);
+      if (!tn) return null;
+      const time = clean(o.time);
+      return { tn: tn, origin: clean(o.origin), dest: clean(o.destination), jid: clean(o.journeyID),
+        time: time ? time.padStart(5, '0') : '', line: clean(o.line) };
     }
 
     function journeySortKey(tn) {
@@ -145,6 +147,8 @@
     }
 
     function compareJourneys(a, b) {
+      if (a.time && b.time && a.time !== b.time) return a.time.localeCompare(b.time);
+      if (!a.time !== !b.time) return a.time ? -1 : 1;
       const ka = journeySortKey(a.tn);
       const kb = journeySortKey(b.tn);
       if (!ka || !kb) return a.tn.localeCompare(b.tn);
@@ -160,16 +164,15 @@
         for (const raw of (Array.isArray(list) ? list : [list])) {
           const e = normalizeEntry(raw);
           if (!e) continue;
-          const j = byJourney[e.tn] = byJourney[e.tn] || { names: new Set(), dest: '', jid: '' };
+          const j = byJourney[e.tn] = byJourney[e.tn] || { names: new Set(), data: e };
           j.names.add(name);
-          if (!j.dest && e.dest) j.dest = e.dest;
-          if (!j.jid && e.jid) j.jid = e.jid;
+          for (const k of Object.keys(e)) if (!j.data[k]) j.data[k] = e[k];
         }
       }
       const groups = {};
-      for (const [tn, j] of Object.entries(byJourney)) {
+      for (const j of Object.values(byJourney)) {
         const key = [...j.names].sort().join(SEP);
-        (groups[key] = groups[key] || []).push({ tn: tn, dest: j.dest, jid: j.jid });
+        (groups[key] = groups[key] || []).push(j.data);
       }
       for (const key of Object.keys(groups)) groups[key].sort(compareJourneys);
       return groups;
@@ -192,64 +195,28 @@
     }
 
     function showView(key) {
-      currentView = key;
-      updateDateControls();
-      if (key === 'live') {
-        if (!liveTrains) {
-          document.getElementById('status').textContent = liveError || 'Aktuelle Daten werden geladen...';
-          roster = {};
-          trainNames = [];
-          applyFilter();
-          return;
-        }
-        const count = Object.keys(liveTrains).length;
-        showTrains(liveTrains, (liveDate ? liveDate.split('-').reverse().join('.') + ' · ' : '') + 'Zugnummern von ' + count + ' Tfz geladen');
-        return;
-      }
       const day = archive[key];
       if (!day) return;
-      showTrains(day.trains, 'Archiv · ' + day.label + ' · Zugnummern von ' + Object.keys(day.trains).length + ' Tfz');
-    }
-
-    function loadRoster() {
-      google.script.run
-        .withSuccessHandler(function(jsonString) {
-          try {
-            const data = JSON.parse(jsonString);
-            const { date, ...trains } = data;
-            liveTrains = trains;
-            liveDate = date;
-            liveError = null;
-            if (currentView === 'live') showView('live');
-          } catch (e) {
-            liveError = 'Parse error: ' + e.message;
-            if (currentView === 'live') document.getElementById('status').textContent = liveError;
-          }
-          loadArchive();
-        })
-        .withFailureHandler(function(err) {
-          liveError = 'Failed: ' + err.message;
-          if (currentView === 'live') document.getElementById('status').textContent = liveError;
-          loadArchive();
-        })
-        .getRosterJson();
+      currentView = key;
+      updateDateControls();
+      showTrains(day.trains, (key === latestDate ? '' : 'Archiv · ') + day.label +
+        ' · Zugnummern von ' + Object.keys(day.trains).length + ' Tfz');
     }
 
     function loadArchive() {
-      const hint = document.getElementById('dateHint');
-      hint.textContent = 'Archiv wird geladen...';
+      const status = document.getElementById('status');
       google.script.run
         .withSuccessHandler(function(csvText) {
           try {
             archive = parseArchive(csvText);
-            const count = setupDatePicker();
-            hint.textContent = count ? '' : 'Archiv enthält keine Daten';
+            if (setupDatePicker()) showView(latestDate);
+            else status.textContent = 'CSV enthält keine Daten';
           } catch (e) {
-            hint.textContent = 'Archiv Parse-Fehler: ' + e.message;
+            status.textContent = 'CSV Parse-Fehler: ' + e.message;
           }
         })
         .withFailureHandler(function(err) {
-          hint.textContent = 'Archiv nicht verfügbar: ' + err.message;
+          status.textContent = 'CSV nicht verfügbar: ' + err.message;
         })
         .getArchiveCsv();
     }
@@ -292,13 +259,20 @@
         const tfz = row[2].trim();
         const trim = function(s) { return s.trim(); };
         const rawJ = row[3].split(',').map(trim);
-        const destParts = (row[4] || '').split(',').map(trim);
-        const idParts = (row[5] || '').split(',').map(trim);
-        const destOk = destParts.length === rawJ.length;
-        const idOk = idParts.length === rawJ.length;
+        // alt: Ziele, JourneyIDs · neu: Origin, journeyID, timeSchedule, lineName, Destination
+        const isNew = row.slice(6, 9).some(function(v) { return v.trim() !== ''; });
+        const column = function(i) {
+          const parts = (row[i] || '').split(',').map(trim);
+          return parts.length === rawJ.length ? parts : [];
+        };
+        const origins = isNew ? column(4) : [];
+        const ids = column(5);
+        const times = isNew ? column(6) : [];
+        const lineNames = isNew ? column(7) : [];
+        const dests = column(isNew ? 8 : 4);
         const entries = [];
         rawJ.forEach(function(tn, i) {
-          if (tn) entries.push({ train: tn, destination: destOk ? destParts[i] : '', journeyID: idOk ? idParts[i] : '' });
+          if (tn) entries.push({ train: tn, origin: origins[i], destination: dests[i], journeyID: ids[i], time: times[i], line: lineNames[i] });
         });
         if (!tfz || !entries.length) return;
         if (!result[iso]) result[iso] = { label: label, trains: {} };
@@ -311,22 +285,19 @@
     function setupDatePicker() {
       const keys = Object.keys(archive).sort();
       if (!keys.length) return 0;
-      let max = keys[keys.length - 1];
-      if (liveDate && liveDate > max) max = liveDate;
-      const days = (liveDate && keys.indexOf(liveDate) === -1) ? keys.concat(liveDate) : keys;
+      latestDate = keys[keys.length - 1];
       fp.set('minDate', keys[0]);
-      fp.set('maxDate', max);
-      fp.set('enable', days);
+      fp.set('maxDate', latestDate);
+      fp.set('enable', keys);
       document.getElementById('dateBtn').disabled = false;
-      updateDateControls();
       return keys.length;
     }
 
     function updateDateControls() {
-      const inArchive = currentView !== 'live';
-      document.getElementById('resetBtn').classList.toggle('d-none', !inArchive);
-      document.getElementById('dateBtn').classList.toggle('active-date', inArchive);
-      fp.setDate(inArchive ? currentView : (liveDate || null), false);
+      const isOld = currentView !== latestDate;
+      document.getElementById('resetBtn').classList.toggle('d-none', !isOld);
+      document.getElementById('dateBtn').classList.toggle('active-date', isOld);
+      fp.setDate(currentView, false);
     }
 
     function getCategoryForTrain(tn) {
@@ -361,6 +332,11 @@
       return map[prefix] ?? prefix;
     }
 
+    // lineName aus dem CSV hat Vorrang vor der Zugnummer
+    function lineOf(j) {
+      return j.line || getLineFromTrainNumber(j.tn);
+    }
+
     function getLineBadge(line) {
       const colors = {
         'S1': ['#f6df00', 'black'], 'S2': ['#00a1e4', 'white'], 'S3': ['#e30513', 'white'], 'S3 N': ['#e30513', 'white'],
@@ -369,7 +345,7 @@
         'S35': ['#00a1e4', 'white'], 'RB2': ['#0072bb', 'white']
       };
       const c = colors[line] ?? ['#6c757d', 'white'];
-      return '<span class="badge" style="background-color:' + c[0] + ' !important;color:' + c[1] + ' !important;">' + line + '</span>';
+      return '<span class="badge" style="background-color:' + c[0] + ' !important;color:' + c[1] + ' !important;">' + escapeHtml(line) + '</span>';
     }
 
     function getPartAccent(part) {
@@ -418,7 +394,7 @@
     }
 
     function getLinesForTrain(name) {
-      return [...new Set((roster[name] || []).map(j => getLineFromTrainNumber(j.tn)))];
+      return [...new Set((roster[name] || []).map(lineOf))];
     }
 
     // ===== HIER EINFÜGEN (3): Zugbilder (gzip + base64) =====
@@ -588,10 +564,11 @@
               const url = 'https://bahn.expert/details/' + getCategoryForTrain(j.tn) + '%20' + j.tn +
                 (j.jid ? '/j/' + encodeURIComponent(j.jid) : '');
               return '<a href="' + url + '" target="_blank" class="list-group-item list-group-item-action d-flex align-items-center gap-3 py-3">' +
-                getLineBadge(getLineFromTrainNumber(j.tn)) +
-                '<span class="journey-main d-flex align-items-center gap-2">' +
-                  '<span class="train-num fw-bold">' + j.tn + '</span>' +
-                  (j.dest ? '<i class="bi bi-arrow-right journey-arrow"></i><span class="journey-dest text-truncate">' + escapeHtml(j.dest) + '</span>' : '') +
+                getLineBadge(lineOf(j)) +
+                '<span class="journey-main d-flex flex-wrap align-items-center column-gap-2">' +
+                  '<span class="train-num fw-bold">' + escapeHtml(j.tn) + '</span>' +
+                  (j.origin ? '<span class="journey-dest">' + escapeHtml(j.origin) + '</span>' : '') +
+                  (j.dest ? '<i class="bi bi-arrow-right journey-arrow"></i><span class="journey-dest">' + escapeHtml(j.dest) + '</span>' : '') +
                 '</span>' +
                 '<i class="bi bi-box-arrow-up-right ms-auto link-icon"></i>' +
                 '</a>';
@@ -619,7 +596,7 @@
       renderAll(trainNames.filter(n =>
         n.toLowerCase().includes(q) ||
         getLinesForTrain(n).some(l => l.toLowerCase().includes(q)) ||
-        (roster[n] || []).some(j => j.tn.toLowerCase().includes(q) || j.dest.toLowerCase().includes(q))
+        (roster[n] || []).some(j => j.tn.toLowerCase().includes(q) || j.origin.toLowerCase().includes(q) || j.dest.toLowerCase().includes(q))
       ));
     }
 
@@ -631,24 +608,13 @@
       disableMobile: true,
       positionElement: document.getElementById('dateBtn'),
       onChange: function(selected, value) {
-        const hint = document.getElementById('dateHint');
-        if (!value) return;
-        if (liveTrains && liveDate && value === liveDate) {
-          hint.textContent = '';
-          showView('live');
-        } else if (archive[value]) {
-          hint.textContent = '';
-          showView(value);
-        }
+        if (value) showView(value);
       }
     });
     document.getElementById('dateBtn').addEventListener('click', function() { fp.open(); });
-    document.getElementById('resetBtn').addEventListener('click', function() {
-      document.getElementById('dateHint').textContent = '';
-      showView('live');
-    });
+    document.getElementById('resetBtn').addEventListener('click', function() { showView(latestDate); });
 
-    loadRoster();
+    loadArchive();
   </script>
 </body>
 </html>

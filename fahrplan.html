@@ -2,7 +2,7 @@
 <html lang="de"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bildfahrplan MDSB</title>
-<link rel="icon" href="favicon.png">
+<link rel="icon" type="image/gif" href="favicon.gif">
 <style>
   body{margin:0;padding:12px;background:#1e2122;color:#e0e6ed;font:14px system-ui,sans-serif}
   h1{font-size:1.2rem;margin:0 0 8px}
@@ -313,34 +313,6 @@ function hover(e){
 $('plot').onpointermove=hover;$('plot').onpointerdown=hover;
 $('plot').onpointerleave=()=>$('tip').style.display='none';
 $('wrap').onscroll=()=>$('tip').style.display='none';
-// Heutiger Tag: kommt nur aus dem Live-Abruf (Raspi), nicht aus dem Sheet
-async function addLive(){
-  try{
-    const {date,...trains}=JSON.parse(await run('getRosterJson'));
-    const list=[];
-    for(const [veh,entries] of Object.entries(trains))
-      for(const e of [].concat(entries)){
-        const num=String(e&&typeof e==='object'?e.train??'':e??'').match(/\d+/);
-        if(num) list.push([veh,num[0].replace(/^0+/,'')]);
-      }
-    if(!date||!list.length) throw new Error('keine Daten');
-    sheet[date]=list;
-    if(date<gtfs.start||date>gtfs.end) note='Der heutige Tag liegt außerhalb der GTFS-Daten. ';
-    return date;
-  }catch(e){note='Live-Daten nicht verfügbar: '+e.message+'. ';}
-}
-let axisW=Math.min(180,Math.round(innerWidth*.35));
-try{axisW=Number(localStorage.getItem('axisW'))||axisW;}catch(e){}
-function setAxisWidth(w){
-  axisW=Math.max(30,Math.min(w,300,innerWidth-80));
-  $('axis').setAttribute('width',axisW);$('grip').style.left=axisW+'px';
-}
-$('grip').onpointerdown=e=>{
-  const g=$('grip'), x0=e.clientX, w0=axisW;
-  g.setPointerCapture(e.pointerId);
-  g.onpointermove=m=>setAxisWidth(w0+m.clientX-x0);
-  g.onlostpointercapture=()=>{g.onpointermove=null;try{localStorage.setItem('axisW',axisW);}catch(err){}};
-};
 async function start(){
   try{
     const [b64,csv]=await Promise.all([run('getGtfsBase64'),run('getArchiveCsv')]);
@@ -348,11 +320,10 @@ async function start(){
     gtfs=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
     gtfs.trips.forEach(t=>(byNum[t[0]]||(byNum[t[0]]=[])).push(t));
     sheet=parseSheet(csv);
-    const today=await addLive();
     const days=Object.keys(sheet).filter(d=>d>=gtfs.start&&d<=gtfs.end).sort();
     if(!days.length) throw new Error('Keine Sheet-Tage zwischen '+gtfs.start+' und '+gtfs.end);
     $('day').replaceChildren(...days.map(d=>new Option(d.split('-').reverse().join('.'),d)));
-    $('day').value=days.includes(today)?today:days[days.length-1];
+    $('day').value=days[days.length-1];
     loadDay();
   }catch(e){$('status').textContent='Fehler: '+e.message;}
 }
