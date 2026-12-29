@@ -27,6 +27,28 @@
     return e;
   }
 
+  // Handy: zwei Zeilen im Raster (Nummer | Zeit | Ort, darunter Pfeil | Zeit | Ort)
+  const style = document.createElement('style');
+  style.textContent = `@media (max-width: 575px) {
+    #results .journey-main { display: grid !important; grid-template-columns: auto auto minmax(0, 1fr); align-items: baseline; gap: 2px 8px; }
+    .journey-main > .train-num:not(.gtfs-time) { grid-area: 1 / 1; }
+    .journey-main > .t-dep { grid-area: 1 / 2; }
+    .journey-main > .from { grid-area: 1 / 3; }
+    .journey-main > .journey-arrow { grid-area: 2 / 1; justify-self: center; }
+    .journey-main > .t-arr { grid-area: 2 / 2; }
+    .journey-main > .to { grid-area: 2 / 3; }
+  }`;
+  document.head.appendChild(style);
+
+  // Start (vor dem Pfeil) und Ziel (nach dem Pfeil) für das Raster kennzeichnen
+  function mark(main) {
+    const arrow = main.querySelector('.journey-arrow');
+    main.querySelectorAll('.journey-dest').forEach(e => {
+      const isTo = arrow && (arrow.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING);
+      e.classList.add(isTo ? 'to' : 'from');
+    });
+  }
+
   function addTimes() {
     if (!gtfs || !currentView) return;
     const day = Math.round((Date.parse(currentView) - Date.parse(gtfs.start)) / 864e5);
@@ -38,22 +60,29 @@
       // bei mehreren Teilstücken: früheste Abfahrt, späteste Ankunft
       const first = trips.reduce((a, b) => b[3][2] < a[3][2] ? b : a);
       const last = trips.reduce((a, b) => b[3][b[3].length - 2] > a[3][a[3].length - 2] ? b : a);
-      const dep = element('train-num journey-time gtfs-time', clock(first[3][2]));
-      const arr = element('train-num journey-time gtfs-time', clock(last[3][last[3].length - 2]));
+      const dep = element('train-num journey-time gtfs-time t-dep', clock(first[3][2]));
+      const arr = element('train-num journey-time gtfs-time t-arr', clock(last[3][last[3].length - 2]));
       // ohne Start/Ziel im CSV die Namen aus dem GTFS zeigen
       if (!main.querySelector('.journey-dest')) {
         main.append(element('journey-dest', gtfs.stations[first[3][0]]),
           element('journey-arrow', '→'),
           element('journey-dest', gtfs.stations[last[3][last[3].length - 3]]));
       }
+      mark(main);
       number.after(dep);
-      main.append(arr);
+      main.querySelector('.journey-arrow').after(arr); // Ankunft steht vor dem Ziel
     });
   }
 
   // nach jedem Neuaufbau der Liste die Zeiten ergänzen
   const render = window.renderAll;
-  window.renderAll = names => { render(names); addTimes(); };
+  window.renderAll = names => {
+    render(names);
+    document.querySelectorAll('#results .journey-main').forEach(mark);
+    addTimes();
+  };
+
+  document.querySelectorAll('#results .journey-main').forEach(mark);
 
   google.script.run
     .withSuccessHandler(async b64 => {
