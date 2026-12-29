@@ -313,6 +313,21 @@ function hover(e){
 $('plot').onpointermove=hover;$('plot').onpointerdown=hover;
 $('plot').onpointerleave=()=>$('tip').style.display='none';
 $('wrap').onscroll=()=>$('tip').style.display='none';
+// Breite der Stationsspalte (ziehbar, Doppelklick = Standard)
+let axisW=Math.min(180,Math.round(innerWidth*.35));
+try{axisW=Number(localStorage.getItem('axisW'))||axisW;}catch(e){}
+function setAxisWidth(w){
+  axisW=Math.max(30,Math.min(w,300,Math.max(30,innerWidth-80)));
+  $('axis').setAttribute('width',axisW);$('grip').style.left=axisW+'px';
+}
+const saveAxisWidth=()=>{try{localStorage.setItem('axisW',axisW);}catch(e){}};
+$('grip').onpointerdown=e=>{
+  const g=$('grip'), x0=e.clientX, w0=axisW;
+  g.setPointerCapture(e.pointerId);
+  g.onpointermove=m=>setAxisWidth(w0+m.clientX-x0);
+  g.onlostpointercapture=()=>{g.onpointermove=null;saveAxisWidth();};
+};
+$('grip').ondblclick=()=>{setAxisWidth(180);saveAxisWidth();};
 async function start(){
   try{
     const [b64,csv]=await Promise.all([run('getGtfsBase64'),run('getArchiveCsv')]);
@@ -333,4 +348,8 @@ $('day').onchange=loadDay;$('zoom').oninput=()=>draw();
 $('flip').onclick=()=>{const k=lineKey();try{localStorage.setItem('flip:'+k,flipped(k)?'0':'1');}catch(e){}draw();};$('vall').onclick=()=>{offVeh.clear();syncVehicles();draw();};
 $('vsearch').oninput=e=>$('vehicles').querySelectorAll('button').forEach(b=>b.hidden=!b.textContent.includes(e.target.value.trim()));
 start();
-</script></body></html>
+</script><footer style="text-align:center;font-size:12px;color:#8a939b;padding:16px 12px;">
+  Fahrplandaten: <a style="color:inherit" href="https://www.opendata-oepnv.de/ht/de/organisation/delfi/startseite">Deutschlandweite Sollfahrplandaten (GTFS)</a>
+  © DELFI e.V., <a style="color:inherit" href="http://www.opendefinition.org/licenses/cc-by">CC BY</a>. Gefiltert und bearbeitet. Angaben ohne Gewähr.
+</footer>
+</body></html>
