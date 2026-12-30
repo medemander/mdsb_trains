@@ -1,7 +1,7 @@
 // Dritter Tab "Echtzeit": läuft NACH dem Bildfahrplan-Skript und ersetzt dort loadDay, draw und head
 (() => {
 // >>> Hier die /exec-URL des neuen Apps-Script-Projekts eintragen <<<
-const LIVE_URL = 'https://script.google.com/macros/s/AKfycbzlUITnMdTWPG696Fjb1kMAUGEjX-YU_QNSx1zIyxcsxj_HazE7wLyUBoCtyse1MduYvQ/exec';
+const LIVE_URL = 'https://script.google.com/macros/s/DEINE_ID/exec';
 
 // ---------- Seite anpassen ----------
 document.title = 'Echtzeit-Bildfahrplan MDSB';
@@ -181,11 +181,6 @@ head = function (t, station) {
   const s = m.stop;
   if (s?.canc) return out + '<br><b style="color:#ff4d4d">Halt fällt aus</b>';
   if (m.estimated) return out + '<br>Zeit an diesem Halt geschätzt';
-  const diff = d => (d > 0 ? '+' : '') + d;
-  const parts = [];
-  if (s.pa !== null) parts.push('an ' + clock(s.pa) + ' (' + diff(h[1] - s.pa) + ')');
-  if (s.pd !== null) parts.push('ab ' + clock(s.pd) + ' (' + diff(h[2] - s.pd) + ')');
-  out += '<br>Soll ' + parts.join(' · ');
   if (s.platReal || s.plat) {
     out += '<br>Gleis ' + esc(s.platReal || s.plat);
     if (s.plat && s.platReal && s.plat !== s.platReal) out += ' (statt ' + esc(s.plat) + ')';
@@ -193,7 +188,45 @@ head = function (t, station) {
   return out;
 };
 
+// Zeiten unten im Tooltip: Soll und Ist spaltengenau untereinander
+function timeTable(t, i) {
+  const h = t.halts[i], m = h[3], s = m.stop;
+  const hasArr = i > 0, hasDep = i < t.halts.length - 1;
+  const planArr = s?.pa ?? m.planArr, planDep = s?.pd ?? m.planDep;
+  const cell = text => `<td style="padding:0 3px;text-align:center">${text}</td>`;
+  const part = (show, label, time, plan) => {
+    if (!show) return cell('') + cell('') + cell('');
+    const delay = plan === null ? '' : '(' + (time - plan >= 0 ? '+' : '') + (time - plan) + ')';
+    return cell(label) + cell(clock(time)) + cell(delay);
+  };
+  const row = (name, arr, dep, pa, pd) => `<tr>${cell(name)}${part(hasArr, 'an', arr, pa)}` +
+    `${cell(hasArr && hasDep ? '·' : '')}${part(hasDep, 'ab', dep, pd)}</tr>`;
+
+  let rows = row('Soll:', planArr, planDep, null, null);
+  if (t.live && !s?.canc) rows += row(m.estimated ? 'Ist ≈' : 'Ist:', h[1], h[2], planArr, planDep);
+  return `<table style="border-collapse:collapse;margin-top:2px;font-variant-numeric:tabular-nums">${rows}</table>`;
+}
+
+hover = function (e) {
+  const g = e.target.closest('g.t'), tip = $('tip');
+  if (!g) { tip.style.display = 'none'; return; }
+  const t = shownTrips[g.dataset.i], box = $('plot').getBoundingClientRect();
+  const mx = e.clientX - box.left, my = e.clientY - box.top;
+  const dist = h => Math.hypot(mx - Math.max(xOf(h[1]), Math.min(mx, xOf(h[2]))), my - yOf[h[0]]);
+  const h = t.halts.reduce((best, c) => dist(c) < dist(best) ? c : best);
+  // gekuppelte Züge mit anderer Zugnummer: gleicher Halt zur gleichen Zeit
+  const same = shownTrips.filter(o => o === t || o.halts.some(k => k[0] === h[0] && k[1] === h[1] && k[2] === h[2]));
+  tip.innerHTML = same.map(o => head(o, h[0])).join('<br>') +
+    `<br>${esc(gtfs.stations[h[0]])}` + timeTable(t, t.halts.indexOf(h));
+  tip.style.display = 'block';
+  tip.style.left = Math.max(4, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 4)) + 'px';
+  const above = e.clientY - tip.offsetHeight - (e.pointerType === 'touch' ? 36 : 12);
+  tip.style.top = (above >= 4 ? above : e.clientY + 18) + 'px';
+};
+
 // Diese Handler hängen noch an den alten Funktionen
+$('plot').onpointermove = hover;
+$('plot').onpointerdown = hover;
 $('day').onchange = () => loadDay();
 // Falls der Bildfahrplan schon geladen war (Cache), jetzt nachziehen
 if (gtfs) loadDay();
