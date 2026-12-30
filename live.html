@@ -1,356 +1,233 @@
-<!DOCTYPE html>
-<html lang="de"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=0.9">
-<title>Bildfahrplan MDSB</title>
-<link rel="icon" type="image/gif" href="favicon.gif">
-<style>
-  body{margin:0;padding:12px;background:#1e2122;color:#e0e6ed;font:14px system-ui,sans-serif}
-  h1{font-size:1.2rem;margin:0 0 8px}
-  .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
-  button,select,input{background:#141617;color:#e0e6ed;border:1px solid #3a3e42;border-radius:6px;padding:4px 10px;font:inherit}
-  button{cursor:pointer}
-  button[aria-pressed=true]{background:#008d4f;border-color:#00b86b;color:#fff}
-  #wrap{display:flex;overflow-x:auto;overflow-y:hidden;border:1px solid #363b3e;border-radius:8px;background:#212426}
-  #axis{position:sticky;left:0;background:#212426;flex:none;z-index:1}
-  #grip{position:sticky;flex:none;width:14px;z-index:1;cursor:col-resize;touch-action:none;background:linear-gradient(to right,#212426 5px,#8a939b 5px,#8a939b 9px,#212426 9px)}
-  svg{display:block;flex:none;font:11px system-ui,sans-serif}
-  polyline{fill:none;stroke-width:2}
-  g.t:hover polyline{stroke-width:4}
-  g.up polyline:not(.hit){stroke-dasharray:5 1.5} /* Richtung im Bild nach oben: Strich 5, Lücke 1.5 */
-  g.t polyline.hit{stroke:transparent;stroke-width:10;pointer-events:stroke}
-  #tip{position:fixed;display:none;pointer-events:none;z-index:5;background:#141617;border:1px solid #8a939b;border-radius:6px;padding:6px 9px;white-space:nowrap;font-size:12px;line-height:1.45}
-  nav{display:flex;gap:4px;margin:-12px -12px 12px;padding:12px 12px 0;border-bottom:2px solid #008d4f;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  nav a{padding:8px 16px;border-radius:8px 8px 0 0;color:#e0e6ed;text-decoration:none;background:#282c2e}
-  nav a[aria-current]{background:#008d4f;color:#fff}
-  #vehicles button[aria-pressed=true]{background:#2d3134;border-color:var(--c)}
-  #vehicles button{border-left:10px solid var(--c)}
-  #vehicles button[aria-pressed=false]{opacity:.4}
-  #lines button{background:var(--bg);color:var(--fg);border-color:var(--bg);font-weight:600;opacity:.4}
-  #lines button[aria-pressed=true]{background:var(--bg);color:var(--fg);border-color:#fff;box-shadow:0 0 0 1px #fff;opacity:1}
-  body > nav { display:flex; gap:4px; margin:0; padding:12px 12px 0; border-bottom:2px solid #008d4f; }
-  body > nav a { font:16px/24px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding:8px 16px; }
-  body > nav { margin:-12px -12px 12px; }
-</style></head><body>
-<nav><a href="index.html">Fahrtenübersicht</a><a href="fahrplan.html" aria-current="page">Bildfahrplan</a><a href="live.html">Bildfahrplan (Echtzeit)</a></nav>
-<h1>Bildfahrplan MDSB</h1>
-<div class="row">
-  <button id="prev" aria-label="Vorheriger Tag">‹</button><select id="day" aria-label="Tag"></select><button id="next" aria-label="Nächster Tag">›</button>
-  <button id="flip" title="Richtung der Bahnhöfe umkehren">⇅</button>
-  <label>Zoom <input id="zoom" type="range" min="60" max="600" value="160"></label>
-</div>
-<div class="row" id="lines"></div>
-<details><summary>Fahrzeuge filtern</summary>
-  <div class="row"><input id="vsearch" placeholder="z.B. 1442 309"><button id="vall">Alle auswählen</button><span>Doppelklick: nur dieses Fahrzeug</span></div>
-  <div class="row" id="vehicles"></div>
-</details>
-<p id="status">Daten werden geladen…</p>
-<details style="margin:-8px 0 10px"><summary id="missSum"></summary><div id="miss"></div></details>
-<div id="wrap"><svg id="axis"></svg><div id="grip" title="Ziehen, um die Breite zu ändern"></div><svg id="plot"></svg></div>
-<div id="tip"></div>
-<script src="api.js"></script>
-<script>
-const $=id=>document.getElementById(id);
-const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-let gtfs, sheet={}, byNum={}, dayTrips=[], selLines=new Set(), offVeh=new Set(), colors={};
-let shownTrips=[], xOf, yOf, note='';
-const clock=m=>String(Math.floor((m+1440)/60)%24).padStart(2,'0')+':'+String((m+1440)%60).padStart(2,'0');
-const run=name=>new Promise((ok,fail)=>google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[name]());
+// Dritter Tab "Echtzeit": läuft NACH dem Bildfahrplan-Skript und ersetzt dort loadDay, draw und head
+(() => {
+// >>> Hier die /exec-URL des neuen Apps-Script-Projekts eintragen <<<
+const LIVE_URL = 'https://script.google.com/macros/s/DEINE_ID/exec';
 
-function parseCsv(text){
-  const rows=[];let row=[],f='',q=false;
-  for(let i=0;i<text.length;i++){
-    const c=text[i];
-    if(q){ if(c!=='"') f+=c; else if(text[i+1]==='"'){f+='"';i++;} else q=false; }
-    else if(c==='"') q=true;
-    else if(c===','){row.push(f);f='';}
-    else if(c==='\n'){row.push(f);rows.push(row);row=[];f='';}
-    else if(c!=='\r') f+=c;
-  }
-  row.push(f);rows.push(row);return rows;
-}
-// Sheet: Datum ("Fr, 25.12.2026"), Datum kurz, Tfz, Zugnummern
-function parseSheet(text){
-  const res={};
-  parseCsv(text).forEach(r=>{
-    const m=(r[0]||'').match(/(\d{2})\.(\d{2})\.(\d{4})/);
-    if(!m||!r[2]) return;
-    const list=res[m[3]+'-'+m[2]+'-'+m[1]]||(res[m[3]+'-'+m[2]+'-'+m[1]]=[]);
-    (r[3]||'').match(/\d+/g)?.forEach(n=>list.push([r[2].trim(),n.replace(/^0+/,'')]));
-  });
-  return res;
-}
-const dayIndex=iso=>Math.round((Date.parse(iso)-Date.parse(gtfs.start))/864e5);
-const runs=(t,d)=>gtfs.services[t[2]][d]==='1';
+// ---------- Seite anpassen ----------
+document.title = 'Echtzeit-Bildfahrplan MDSB';
+document.querySelector('h1').textContent = document.title;
+const nav = document.querySelector('body > nav');
+nav.querySelectorAll('a').forEach(a => a.removeAttribute('aria-current'));
+if (!nav.querySelector('a[href="live.html"]')) nav.insertAdjacentHTML('beforeend', '<a href="live.html">Echtzeit</a>');
+nav.querySelector('a[href="live.html"]').setAttribute('aria-current', 'page');
+document.head.insertAdjacentHTML('beforeend', `<style>
+  g.t.soll polyline:not(.hit){stroke-dasharray:1 4;stroke-linecap:round}
+  g.t polyline.canc:not(.hit){stroke:#ff4d4d;stroke-width:4;stroke-dasharray:8 4}
+</style>`);
+$('status').insertAdjacentHTML('beforebegin',
+  '<p style="margin:0 0 4px;font-size:12px;color:#8a939b">Durchgezogen/gestrichelt: Echtzeit · gepunktet: nur Sollzeiten · rot: Ausfall</p>');
 
-// Zuordnung: erst Betriebstag, sonst Vortag, sonst Folgetag
-function loadDay(){
-  const d=dayIndex($('day').value), found=new Map(), miss=[];
-  const add=(t,shift)=>{
-    const key=gtfs.trips.indexOf(t)+'|'+shift;
-    if(!found.has(key)) found.set(key,{num:t[0],line:gtfs.lines[t[1]],veh:[],
-      halts:Array.from({length:t[3].length/3},(_,i)=>[t[3][i*3],t[3][i*3+1]+shift*1440,t[3][i*3+2]+shift*1440])});
-    return found.get(key);
-  };
-  for(const [veh,num] of sheet[$('day').value]){
-    // zuerst die Fahrt, die an diesem Kalendertag zwischen 0 und 24 Uhr beginnt
-    let hit=false;
-    for(const shift of [0,-1,1]) (byNum[num]||[]).forEach(t=>{
-      const begin=t[3][2]+shift*1440;
-      if(begin>=0&&begin<1440&&runs(t,d+shift)){const x=add(t,shift);if(!x.veh.includes(veh))x.veh.push(veh);hit=true;}
-    });
-    if(!hit) for(const shift of [0,-1,1]){
-      const c=(byNum[num]||[]).filter(t=>runs(t,d+shift));
-      c.forEach(t=>{const x=add(t,shift);if(!x.veh.includes(veh))x.veh.push(veh);});
-      if(c.length){hit=true;break;}
-    }
-    if(!hit) miss.push(veh+': '+num);
-  }
-  const lineSet=new Set([...found.values()].map(t=>t.line));
-  gtfs.trips.forEach(t=>{
-    if(!lineSet.has(gtfs.lines[t[1]])) return;
-    if(t[3][2]<1440&&runs(t,d)) add(t,0);
-    if(t[3][2]>=1440&&runs(t,d-1)) add(t,-1);
-  });
-  dayTrips=[...found.values()];
-  splitCrossovers(dayTrips);
-  [...new Set(dayTrips.flatMap(t=>t.veh))].sort().forEach((v,i)=>colors[v]=`hsl(${Math.round(i*137.508)%360},85%,${[62,48,76][i%3]}%)`);
-  chips('lines',[...lineSet].sort(),v=>selLines.has(v),v=>{selLines.has(v)?selLines.delete(v):selLines.add(v);vehicleChips();});
-  colorLineChips();
-  vehicleChips();
-  $('missSum').textContent=miss.length+' Einträge aus dem Sheet ohne GTFS-Fahrt';
-  $('miss').textContent=miss.join(', ');
-  draw();
-}
-// Fahrzeugwechsel: Überschneiden sich zwei Gegenfahrten desselben Fahrzeugs, wechselt es am letzten
-// Halt vor der Begegnung. halts = [Bahnhof, Ankunft, Abfahrt]; range[veh] = [erster, letzter Halt]
-const MIN_STAND=6; // Minuten zwischen Ankunft und Weiterfahrt des abgekuppelten Fahrzeugs
-function splitCrossovers(trips){
-  const per={};
-  trips.forEach(t=>{t.range={};t.veh.forEach(v=>{t.range[v]=[0,t.halts.length-1];(per[v]||(per[v]=[])).push(t);});});
-  for(const [v,list] of Object.entries(per)){
-    list.sort((a,b)=>a.halts[0][2]-b.halts[0][2]);
-    for(let n=0;n+1<list.length;n++){
-      const X=list[n], Y=list[n+1], rx=X.range[v];
-      if(Y.halts[0][2]>=X.halts[rx[1]][1]) continue; // keine Überschneidung
-      const common=[];
-      X.halts.forEach((h,k)=>{const j=Y.halts.findIndex(o=>o[0]===h[0]);if(j>=0)common.push([k,j]);});
-      // nur Gegenrichtung (gekuppelte Züge gleicher Richtung bleiben unverändert)
-      if(common.length<2||common[0][1]<common[common.length-1][1]) continue;
-      const change=common.filter(([k,j])=>k>=rx[0]&&j<Y.halts.length-1&&X.halts[k][1]+MIN_STAND<=Y.halts[j][2]).pop();
-      if(!change) continue;
-      rx[1]=change[0];
-      Y.range[v][0]=change[1];
-    }
+// ---------- Daten holen (mit Zwischenspeicher je Dateiversion) ----------
+async function getJson(query, version) {
+  const url = LIVE_URL + '?' + query;
+  let cache, saved;
+  try { cache = await caches.open('mdsb-live'); saved = await cache.match(url); } catch (e) {}
+  if (saved && version && saved.headers.get('x-version') === String(version)) return saved.json();
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const text = await res.text();
+    const data = JSON.parse(text);
+    if (data.apiError) throw new Error(data.apiError);
+    try { await cache.put(url, new Response(text, { headers: { 'x-version': String(version || '') } })); } catch (e) {}
+    return data;
+  } catch (err) {
+    if (saved) return saved.json();
+    throw err;
   }
 }
-const onSegment=(t,i)=>t.veh.filter(v=>t.range[v][0]<=i&&i<t.range[v][1]);
-// Farben wie die Line-Badges der Fahrtenübersicht (getLineBadge)
-const BADGES={S1:['#f6df00','#000'],S2:['#00a1e4'],S3:['#e30513'],'S3N':['#e30513'],S30:['#e30513'],S4:['#009640'],
-  S5X:['#fecf52','#000'],S5:['#ef7c00'],S6:['#5d1239'],S8:['#5c2483'],S9:['#c0036a'],S35:['#00a1e4'],RB2:['#0072bb']};
-function colorLineChips(){
-  $('lines').querySelectorAll('button').forEach(b=>{
-    const [bg,fg]=BADGES[b.textContent.replace(/\s/g,'')]||['#6c757d'];
-    b.style.setProperty('--bg',bg);b.style.setProperty('--fg',fg||'#fff');
-  });
-}
-function chips(id,values,isOn,toggle){
-  $(id).replaceChildren(...values.map(v=>{
-    const b=document.createElement('button');
-    b.textContent=v;b.setAttribute('aria-pressed',isOn(v));
-    b.onclick=()=>{toggle(v);b.setAttribute('aria-pressed',isOn(v));draw();};
-    return b;
-  }));
-}
-// Fahrzeuge, die am gewählten Tag auf den gewählten Linien fahren
-const lineVehicles=()=>[...new Set(dayTrips.filter(t=>selLines.has(t.line)).flatMap(t=>t.veh))].sort();
-const syncVehicles=()=>$('vehicles').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',!offVeh.has(b.textContent)));
-function vehicleChips(){
-  chips('vehicles',lineVehicles(),v=>!offVeh.has(v),v=>offVeh.has(v)?offVeh.delete(v):offVeh.add(v));
-  $('vehicles').querySelectorAll('button').forEach(b=>{
-    const v=b.textContent;
-    b.style.setProperty('--c',colors[v]);
-    b.hidden=!v.includes($('vsearch').value.trim());
-    // die zwei Klicks davor heben sich gegenseitig auf
-    b.ondblclick=()=>{
-      const all=lineVehicles(), solo=all.every(o=>(o===v)!==offVeh.has(o));
-      offVeh=new Set(solo?[]:all.filter(o=>o!==v));
-      syncVehicles();draw();
+
+// ---------- Zuordnung Echtzeit <-> GTFS ----------
+let daysPromise, token = 0, info = '';
+const num = n => String(n).replace(/^0+/, '');
+
+// ISO-Zeit -> Minuten ab 0 Uhr des Betriebstags (Ortszeit)
+const minutes = (iso, day) => iso
+  ? Math.floor((Date.parse(iso.slice(0, 16) + 'Z') - Date.parse(day + 'T00:00Z')) / 6e4) : null;
+
+function parseTrain(train, fields, day) {
+  return train.stops.map(row => {
+    const s = Object.fromEntries(fields.map((f, i) => [f, row[i]]));
+    return {
+      eva: s.evaNumber,
+      pa: minutes(s.arrivalPlanned, day), pd: minutes(s.departurePlanned, day),
+      ra: minutes(s.arrivalReal, day), rd: minutes(s.departureReal, day),
+      plat: s.platformPlanned, platReal: s.platformReal, canc: s.cancelled
     };
   });
 }
-// Gemeinsame Bahnhofsreihenfolge (wie build_axis in der Python-App, vereinfacht)
-function buildAxis(trips){
-  const seqs=trips.map(t=>[...new Set(t.halts.map(h=>h[0]))]).sort((a,b)=>b.length-a.length);
-  const axis=[...(seqs[0]||[])];
-  for(let seq of seqs.slice(1)){
-    const common=seq.filter(s=>axis.includes(s));
-    if(common.length>1&&axis.indexOf(common[0])>axis.indexOf(common[common.length-1])) seq=seq.slice().reverse();
-    for(let i=0;i<seq.length;){
-      if(axis.includes(seq[i])){i++;continue;}
-      let j=i;while(j<seq.length&&!axis.includes(seq[j]))j++;
-      const part=seq.slice(i,j), prev=seq[i-1], next=seq[j];
-      if(prev!==undefined&&next!==undefined) axis.splice(axis.indexOf(prev)+1,0,...part);
-      else if(prev!==undefined){
-        const k=axis.indexOf(prev);
-        if(axis.length-k-1<=k) axis.splice(k+1,0,...part); else axis.splice(k,0,...part.reverse());
-      } else if(next!==undefined){
-        const k=axis.indexOf(next);
-        if(axis.length-k-1<=k) axis.splice(k+1,0,...part.reverse()); else axis.splice(k,0,...part);
-      } else axis.push(...part);
-      i=j;
-    }
-  }
-  return axis;
-}
-// Achse aus ALLEN Fahrten der gewählten Linien im Datensatz: unabhängig von Tag und Fahrzeugfilter
-const axisCache={};
-const lineKey=()=>[...selLines].sort().join('|');
-function fixedAxis(shown){
-  const key=lineKey();
-  if(!axisCache[key]){
-    const seqs=new Map(), ends=new Map(), first=[...selLines].sort()[0];
-    gtfs.trips.forEach(t=>{
-      const line=gtfs.lines[t[1]];
-      if(!selLines.has(line)) return;
-      const ids=t[3].filter((v,i)=>i%3===0);
-      seqs.set(ids.join(),ids);
-      if(line===first){const p=[ids[0],ids[ids.length-1]].sort((a,b)=>gtfs.stations[a].localeCompare(gtfs.stations[b],'de')).join();ends.set(p,(ends.get(p)||0)+1);}
-    });
-    const axis=buildAxis([...seqs.keys()].sort().map(k=>({halts:seqs.get(k).map(id=>[id])})));
-    // Hauptendbahnhöfe der (ersten) Linie: der alphabetisch erste steht oben
-    const [top,bottom]=[...ends].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0][0].split(',').map(Number);
-    if(axis.indexOf(top)>axis.indexOf(bottom)) axis.reverse();
-    axisCache[key]=axis;
-  }
-  const used=new Set(shown.flatMap(t=>t.halts.map(h=>h[0])));
-  const axis=axisCache[key].filter(id=>used.has(id));
-  return flipped(key)?axis.reverse():axis;
-}
-function flipped(key){try{return localStorage.getItem('flip:'+key)==='1';}catch(e){return false;}}
-function draw(){
-  const filtered=lineVehicles().some(v=>offVeh.has(v));
-  const shown=dayTrips.filter(t=>selLines.has(t.line)&&(!filtered||t.veh.some(v=>!offVeh.has(v))));
-  const assigned=shown.filter(t=>t.veh.length).length;
-  $('status').textContent=note+(selLines.size?shown.length+' Fahrten, davon '+assigned+' mit Fahrzeug (weiß = ohne Zuordnung)':'Wähle oben eine Linie aus.');
-  if(!shown.length){$('axis').innerHTML=$('plot').innerHTML='';$('axis').setAttribute('width',0);$('plot').setAttribute('width',0);return;}
-  const axis=fixedAxis(shown), y={};axis.forEach((s,i)=>y[s]=30+i*22);
-  const times=shown.flatMap(t=>[t.halts[0][2],t.halts[t.halts.length-1][1]]);
-  const t0=Math.floor(Math.min(0,...times)/60)*60, t1=Math.ceil(Math.max(...times)/60)*60;
-  const px=$('zoom').value/60, x=m=>(m-t0)*px+20;
-  const W=x(t1)+80, H=30+axis.length*22;
-  let out=axis.map(s=>`<line x1="0" x2="${W}" y1="${y[s]}" y2="${y[s]}" stroke="#34393c"/>`).join('');
-  for(let m=t0;m<=t1;m+=15){
-    const full=m%60===0;
-    out+=`<line x1="${x(m)}" x2="${x(m)}" y1="20" y2="${H}" stroke="${full?'#555c61':'#2c3033'}"/>`;
-    if(full) out+=`<text x="${x(m)}" y="14" fill="#b9c2ca" text-anchor="middle">${String((m/60+24)%24).padStart(2,'0')}:00</text>`;
-  }
-  // zugeordnete Fahrten zuletzt zeichnen, damit sie oben liegen
-  shown.sort((a,b)=>a.veh.length-b.veh.length).forEach(t=>{
-    const pts=t.halts.map(h=>`${x(h[1])},${y[h[0]]} ${x(h[2])},${y[h[0]]}`).join(' ');
-    // Abschnitte mit gleicher Besetzung zusammenfassen
-    const runs=[];
-    for(let k=0;k<t.halts.length-1;k++){
-      const vs=onSegment(t,k).filter(v=>!filtered||!offVeh.has(v)), last=runs[runs.length-1];
-      if(last&&last.vs.join()===vs.join()) last.to=k+1; else runs.push({vs,from:k,to:k+1});
-    }
-    let paths='', labels='', dots='';
-    // Standzeit am Wechselbahnhof: der weiterfahrende Zugteil läuft ohne Lücke durch
-    const off=(vs,v)=>(vs.indexOf(v)-(vs.length-1)/2)*3;
-    runs.slice(1).forEach((r,k)=>{
-      const prev=runs[k], h=t.halts[r.from], yy=y[h[0]];
-      const stay=r.vs.filter(v=>prev.vs.includes(v));
-      const link=(c,a,b,o)=>`<polyline points="${x(h[1])},${yy+a} ${x(h[2])},${yy+b}" stroke="${c}" opacity="${o}"/>`;
-      if(filtered&&!stay.length) return;
-      paths+=stay.length?stay.map(v=>link(colors[v],off(prev.vs,v),off(r.vs,v),1)).join(''):link('#fff',0,0,.45);
-    });
-    runs.forEach(r=>{
-      const part=t.halts.slice(r.from,r.to+1);
-      const line=part.map((h,k)=>[k?`${x(h[1])},${y[h[0]]}`:'',k<part.length-1?`${x(h[2])},${y[h[0]]}`:''].join(' ')).join(' ');
-      const n=r.vs.length;
-      if(filtered&&!n) return; // hier fährt kein ausgewähltes Fahrzeug mit
-      paths+=`<polyline class="hit" points="${line}"/>`;
-      paths+=n?r.vs.map((v,k)=>`<polyline points="${line}" stroke="${colors[v]}" transform="translate(0,${(k-(n-1)/2)*3})"/>`).join('')
-        :`<polyline points="${line}" stroke="#fff" opacity=".45"/>`;
-      dots+=part.map(h=>`<circle cx="${x(h[1])}" cy="${y[h[0]]}" r="2" fill="${n?colors[r.vs[0]]:'#aaa'}"/>`).join('');
-      if(n){
-        const p=part[0], q=part[1];
-        const angle=Math.atan2(y[q[0]]-y[p[0]],x(q[1])-x(p[2]))*180/Math.PI;
-        const text=r.vs.map(v=>`<tspan fill="${colors[v]}">${esc(v)}</tspan>`).join('<tspan fill="#fff"> + </tspan>');
-        labels+=`<text transform="translate(${x(p[2])},${y[p[0]]}) rotate(${angle})" x="4" y="${-3-(n-1)*2}">${text}</text>`;
-      }
-    });
-    const up=y[t.halts[t.halts.length-1][0]]<y[t.halts[0][0]];
-    out+=`<g class="t${up?' up':''}" data-i="${shown.indexOf(t)}">${paths}${dots}${labels}</g>`;
+
+// Abstand (Minuten) zwischen GTFS-Halt [Bahnhof, an, ab] und Sollzeiten eines Echtzeit-Halts
+const gap = (h, s) => Math.min(
+  s.pd === null ? Infinity : Math.abs(s.pd - h[2]),
+  s.pa === null ? Infinity : Math.abs(s.pa - h[1]));
+
+function applyLive(trips, byNumber) {
+  const sameTrain = (t, stops) => t.halts.some(h => stops.some(s => gap(h, s) <= 30));
+  const pairs = trips.map(t => {
+    const stops = byNumber.get(num(t.num));
+    return [t, stops && sameTrain(t, stops) ? stops : null];
   });
-  shownTrips=shown;xOf=x;yOf=y;$('tip').style.display='none';
-  $('plot').innerHTML=out;$('plot').setAttribute('width',W);$('plot').setAttribute('height',H);
-  $('axis').innerHTML=axis.map(s=>`<text x="4" y="${y[s]+4}" fill="#e0e6ed">${esc(gtfs.stations[s])}</text>`).join('');
-  setAxisWidth(axisW);$('axis').setAttribute('height',H);
+
+  // Bahnhofszuordnung GTFS -> EVA-Nummer aus übereinstimmenden Sollzeiten lernen
+  const votes = {};
+  pairs.forEach(([t, stops]) => stops && t.halts.forEach(h => stops.forEach(s => {
+    if (gap(h, s) > 1) return;
+    const v = votes[h[0]] || (votes[h[0]] = {});
+    v[s.eva] = (v[s.eva] || 0) + 1;
+  })));
+  const eva = {};
+  for (const [station, v] of Object.entries(votes)) eva[station] = Object.keys(v).sort((a, b) => v[b] - v[a])[0];
+
+  pairs.forEach(([t, stops]) => {
+    const found = t.halts.map(h => stops && stops.find(s => s.eva === eva[h[0]]));
+    t.live = found.some(s => s && (s.ra !== null || s.rd !== null));
+    let delay = 0, last = -Infinity;
+    t.halts = t.halts.map((h, i) => {
+      const s = found[i];
+      const meta = { planArr: h[1], planDep: h[2], stop: s, estimated: false };
+      let arr = h[1], dep = h[2];
+      if (t.live) {
+        const ra = s ? s.ra : null, rd = s ? s.rd : null;
+        if (ra === null && rd === null) {
+          meta.estimated = true; // letzte bekannte Verspätung fortschreiben
+          arr += delay; dep += delay;
+        } else {
+          arr = ra !== null ? ra : rd;
+          dep = rd !== null ? rd : ra;
+          delay = dep - (rd !== null ? h[2] : h[1]);
+        }
+        arr = Math.max(arr, last);
+        dep = Math.max(dep, arr);
+        last = dep;
+      }
+      return [h[0], arr, dep, meta];
+    });
+  });
 }
-// Info wie in der Python-App: Fahrt(en), Tfz, nächster Halt mit An-/Abfahrt
-function head(t,station){
-  const k=t.halts.findIndex(h=>h[0]===station);
-  const vs=t.veh.filter(v=>t.range[v][0]<=k&&k<=t.range[v][1]);
-  const a=t.halts[0][0], z=t.halts[t.halts.length-1][0];
-  return `<b>${esc(t.line+' '+t.num)}</b>  ${esc(gtfs.stations[a])} → ${esc(gtfs.stations[z])}`+
-    (vs.length?`<br>Tfz ${vs.map(v=>`<span style="color:${colors[v]}">${esc(v)}</span>`).join(' + ')}`:'');
-}
-function hover(e){
-  const g=e.target.closest('g.t'), tip=$('tip');
-  if(!g){tip.style.display='none';return;}
-  const t=shownTrips[g.dataset.i], box=$('plot').getBoundingClientRect();
-  const mx=e.clientX-box.left, my=e.clientY-box.top;
-  const dist=h=>Math.hypot(mx-Math.max(xOf(h[1]),Math.min(mx,xOf(h[2]))),my-yOf[h[0]]);
-  const h=t.halts.reduce((best,c)=>dist(c)<dist(best)?c:best);
-  const i=t.halts.indexOf(h);
-  const times=i===0?'ab '+clock(h[2]):i===t.halts.length-1?'an '+clock(h[1]):'an '+clock(h[1])+' · ab '+clock(h[2]);
-  // gekuppelte Züge mit anderer Zugnummer: gleicher Halt zur gleichen Zeit
-  const same=shownTrips.filter(o=>o===t||o.halts.some(k=>k[0]===h[0]&&k[1]===h[1]&&k[2]===h[2]));
-  tip.innerHTML=same.map(o=>head(o,h[0])).join('<br>')+`<br>${esc(gtfs.stations[h[0]])}<br>${times}`;
-  tip.style.display='block';
-  tip.style.left=Math.max(4,Math.min(e.clientX+14,innerWidth-tip.offsetWidth-4))+'px';
-  // über dem Zeiger (beim Tippen höher, damit der Finger nichts verdeckt), sonst darunter
-  const above=e.clientY-tip.offsetHeight-(e.pointerType==='touch'?36:12);
-  tip.style.top=(above>=4?above:e.clientY+18)+'px';
-}
-$('plot').onpointermove=hover;$('plot').onpointerdown=hover;
-$('plot').onpointerleave=()=>$('tip').style.display='none';
-$('wrap').onscroll=()=>$('tip').style.display='none';
-// Breite der Stationsspalte (ziehbar, Doppelklick = Standard)
-let axisW=Math.min(180,Math.round(innerWidth*.35));
-try{axisW=Number(localStorage.getItem('axisW'))||axisW;}catch(e){}
-function setAxisWidth(w){
-  axisW=Math.max(30,Math.min(w,300,Math.max(30,innerWidth-80)));
-  $('axis').setAttribute('width',axisW);$('grip').style.left=axisW+'px';
-}
-const saveAxisWidth=()=>{try{localStorage.setItem('axisW',axisW);}catch(e){}};
-$('grip').onpointerdown=e=>{
-  const g=$('grip'), x0=e.clientX, w0=axisW;
-  g.setPointerCapture(e.pointerId);
-  g.onpointermove=m=>setAxisWidth(w0+m.clientX-x0);
-  g.onlostpointercapture=()=>{g.onpointermove=null;saveAxisWidth();};
+
+// ---------- Bestehende Funktionen erweitern ----------
+const sollLoadDay = loadDay, sollDraw = draw, sollHead = head;
+
+loadDay = async function () {
+  const my = ++token;
+  try {
+    if (!daysPromise) {
+      daysPromise = getJson('action=days').then(list => {
+        const days = list.filter(d => d.date >= gtfs.start && d.date <= gtfs.end);
+        if (!days.length) throw new Error('Keine Echtzeit-Dateien im Zeitraum des Fahrplans gefunden');
+        $('day').replaceChildren(...days.map(d => new Option(d.date.split('-').reverse().join('.'), d.date)));
+        $('day').value = days[days.length - 1].date;
+        return days;
+      });
+    }
+    const days = await daysPromise;
+    const day = $('day').value;
+    $('status').textContent = 'Echtzeitdaten werden geladen…';
+    const data = await getJson('action=live&date=' + day, days.find(d => d.date === day).v);
+    if (my !== token) return; // inzwischen wurde ein anderer Tag gewählt
+
+    const byNumber = new Map(data.trains.filter(t => t.stops.length)
+      .map(t => [num(t.number), parseTrain(t, data.fields, day)]));
+
+    // Züge ohne Fahrzeug über einen leeren Platzhalter in die Fahrtauswahl aufnehmen
+    const vehicles = sheet[day] || [];
+    sheet[day] = vehicles.concat([...byNumber.keys()].map(n => ['', n]));
+    info = '';
+    try { sollLoadDay(); } finally { sheet[day] = vehicles; }
+
+    dayTrips.forEach(t => t.veh = t.veh.filter(Boolean));
+    colors = {};
+    [...new Set(dayTrips.flatMap(t => t.veh))].sort().forEach((v, i) =>
+      colors[v] = `hsl(${Math.round(i * 137.508) % 360},85%,${[62, 48, 76][i % 3]}%)`);
+    applyLive(dayTrips, byNumber);
+
+    const known = new Set(dayTrips.map(t => num(t.num)));
+    const unknown = [...byNumber.keys()].filter(n => !known.has(n));
+    const miss = vehicles.filter(([, n]) => !(byNum[n] || []).length).map(([v, n]) => v + ': ' + n);
+    $('missSum').textContent = miss.length + ' Sheet-Einträge und ' + unknown.length + ' Echtzeit-Züge ohne GTFS-Fahrt';
+    $('miss').textContent = [...miss, ...unknown.map(n => 'Echtzeit: ' + n)].join(', ');
+
+    info = 'Stand ' + new Date(data.updated).toLocaleString('de-DE', { timeZone: 'Europe/Berlin' }) + ' · ';
+    vehicleChips();
+    draw();
+  } catch (e) {
+    if (my === token) $('status').textContent = 'Fehler: ' + e.message;
+  }
 };
-$('grip').ondblclick=()=>{setAxisWidth(180);saveAxisWidth();};
-async function start(){
-  try{
-    const [b64,csv]=await Promise.all([run('getGtfsBase64'),run('getArchiveCsv')]);
-    const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
-    gtfs=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
-    gtfs.trips.forEach(t=>(byNum[t[0]]||(byNum[t[0]]=[])).push(t));
-    sheet=parseSheet(csv);
-    const days=Object.keys(sheet).filter(d=>d>=gtfs.start&&d<=gtfs.end).sort();
-    if(!days.length) throw new Error('Keine Sheet-Tage zwischen '+gtfs.start+' und '+gtfs.end);
-    $('day').replaceChildren(...days.map(d=>new Option(d.split('-').reverse().join('.'),d)));
-    $('day').value=days[days.length-1];
-    loadDay();
-  }catch(e){$('status').textContent='Fehler: '+e.message;}
+
+draw = function () {
+  sollDraw();
+  if (!selLines.size) return;
+  const live = shownTrips.filter(t => t.live).length;
+  $('status').textContent = info + $('status').textContent + ' · ' + live + ' mit Echtzeit';
+  $('plot').querySelectorAll('g.t').forEach(g => {
+    const t = shownTrips[g.dataset.i];
+    g.classList.toggle('soll', !t.live);
+    for (let k = 0; k + 1 < t.halts.length; k++) {
+      const a = t.halts[k], b = t.halts[k + 1];
+      if (!(a[3]?.stop?.canc || b[3]?.stop?.canc)) continue;
+      g.insertAdjacentHTML('beforeend',
+        `<polyline class="canc" points="${xOf(a[2])},${yOf[a[0]]} ${xOf(b[1])},${yOf[b[0]]}"/>`);
+    }
+  });
+};
+
+head = function (t, station) {
+  const h = t.halts.find(x => x[0] === station), m = h && h[3];
+  let out = sollHead(t, station);
+  if (!m) return out;
+  if (!t.live) return out + '<br>nur Sollzeiten';
+  const s = m.stop;
+  if (s?.canc) return out + '<br><b style="color:#ff4d4d">Halt fällt aus</b>';
+  if (m.estimated) return out + '<br>Zeit an diesem Halt geschätzt';
+  if (s.platReal || s.plat) {
+    out += '<br>Gleis ' + esc(s.platReal || s.plat);
+    if (s.plat && s.platReal && s.plat !== s.platReal) out += ' (statt ' + esc(s.plat) + ')';
+  }
+  return out;
+};
+
+// Zeiten unten im Tooltip: Soll und Ist spaltengenau untereinander
+function timeTable(t, i) {
+  const h = t.halts[i], m = h[3], s = m.stop;
+  const hasArr = i > 0, hasDep = i < t.halts.length - 1;
+  const planArr = s?.pa ?? m.planArr, planDep = s?.pd ?? m.planDep;
+  const cell = text => `<td style="padding:0 3px;text-align:center">${text}</td>`;
+  const part = (show, label, time, plan) => {
+    if (!show) return cell('') + cell('') + cell('');
+    const delay = plan === null ? '' : '(' + (time - plan >= 0 ? '+' : '') + (time - plan) + ')';
+    return cell(label) + cell(clock(time)) + cell(delay);
+  };
+  const row = (name, arr, dep, pa, pd) => `<tr>${cell(name)}${part(hasArr, 'an', arr, pa)}` +
+    `${cell(hasArr && hasDep ? '·' : '')}${part(hasDep, 'ab', dep, pd)}</tr>`;
+
+  let rows = row('Soll:', planArr, planDep, null, null);
+  if (t.live && !s?.canc) rows += row(m.estimated ? 'Ist ≈' : 'Ist:', h[1], h[2], planArr, planDep);
+  return `<table style="border-collapse:collapse;margin-top:2px;font-variant-numeric:tabular-nums">${rows}</table>`;
 }
-const step=n=>{const s=$('day'),i=s.selectedIndex+n;if(i>=0&&i<s.length){s.selectedIndex=i;loadDay();}};
-$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
-$('day').onchange=loadDay;$('zoom').oninput=()=>draw();
-$('flip').onclick=()=>{const k=lineKey();try{localStorage.setItem('flip:'+k,flipped(k)?'0':'1');}catch(e){}draw();};$('vall').onclick=()=>{offVeh.clear();syncVehicles();draw();};
-$('vsearch').oninput=e=>$('vehicles').querySelectorAll('button').forEach(b=>b.hidden=!b.textContent.includes(e.target.value.trim()));
-start();
-</script>
-<script src="live.js"></script>
-</body></html>
+
+hover = function (e) {
+  const g = e.target.closest('g.t'), tip = $('tip');
+  if (!g) { tip.style.display = 'none'; return; }
+  const t = shownTrips[g.dataset.i], box = $('plot').getBoundingClientRect();
+  const mx = e.clientX - box.left, my = e.clientY - box.top;
+  const dist = h => Math.hypot(mx - Math.max(xOf(h[1]), Math.min(mx, xOf(h[2]))), my - yOf[h[0]]);
+  const h = t.halts.reduce((best, c) => dist(c) < dist(best) ? c : best);
+  // gekuppelte Züge mit anderer Zugnummer: gleicher Halt zur gleichen Zeit
+  const same = shownTrips.filter(o => o === t || o.halts.some(k => k[0] === h[0] && k[1] === h[1] && k[2] === h[2]));
+  tip.innerHTML = same.map(o => head(o, h[0])).join('<br>') +
+    `<br>${esc(gtfs.stations[h[0]])}` + timeTable(t, t.halts.indexOf(h));
+  tip.style.display = 'block';
+  tip.style.left = Math.max(4, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 4)) + 'px';
+  const above = e.clientY - tip.offsetHeight - (e.pointerType === 'touch' ? 36 : 12);
+  tip.style.top = (above >= 4 ? above : e.clientY + 18) + 'px';
+};
+
+// Diese Handler hängen noch an den alten Funktionen
+$('plot').onpointermove = hover;
+$('plot').onpointerdown = hover;
+$('day').onchange = () => loadDay();
+// Falls der Bildfahrplan schon geladen war (Cache), jetzt nachziehen
+if (gtfs) loadDay();
+})();
