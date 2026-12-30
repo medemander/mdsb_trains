@@ -1,7 +1,7 @@
 // Dritter Tab "Echtzeit": läuft NACH dem Bildfahrplan-Skript und ersetzt dort loadDay, draw und head
 (() => {
 // >>> Hier die /exec-URL des neuen Apps-Script-Projekts eintragen <<<
-const LIVE_URL = 'https://script.google.com/macros/s/DEINE_ID/exec';
+const LIVE_URL = 'https://script.google.com/macros/s/AKfycbzlUITnMdTWPG696Fjb1kMAUGEjX-YU_QNSx1zIyxcsxj_HazE7wLyUBoCtyse1MduYvQ/exec';
 
 // ---------- Seite anpassen ----------
 document.title = 'Echtzeit-Bildfahrplan MDSB';
